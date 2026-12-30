@@ -1,0 +1,20 @@
+# Defense-in-depth Apache rules (works alongside docker/apache-security.conf)
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    # Block direct HTTP access to sensitive directories
+    RewriteRule ^(config|database|includes|scripts|storage|docker)(/|$) - [F,L,NC]
+    # Block dotfiles (.env, .git, etc.)
+    RewriteRule (^|/)\. - [F,L]
+</IfModule>
+
+<FilesMatch "(?i)^(Dockerfile|docker-compose\.ya?ml|railway\.json|setup\.php)$|\.(sql|pdf|md|sh|ini|log|bak|env|dist|lock)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>

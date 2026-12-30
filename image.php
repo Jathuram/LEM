@@ -29,7 +29,7 @@ if ($img['published_at'] === null && !is_admin()) {
 }
 
 $safeName = basename((string)$img['path']);
-$fullPath = __DIR__ . '/storage/gallery/' . $safeName;
+$fullPath = gallery_storage_dir() . $safeName;
 if (!is_file($fullPath)) {
     http_response_code(404);
     exit('File missing');

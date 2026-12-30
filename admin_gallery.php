@@ -6,7 +6,7 @@ require_once __DIR__ . '/includes/admin_layout.php';
 
 $admin = require_admin();
 $pdo   = db();
-$galleryDir = __DIR__ . '/storage/gallery/';
+$galleryDir = gallery_storage_dir();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();

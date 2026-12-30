@@ -8,10 +8,16 @@ declare(strict_types=1);
 date_default_timezone_set('Asia/Colombo');
 
 if (session_status() === PHP_SESSION_NONE) {
+    $isHttps = (
+        (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ||
+        (strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https') ||
+        ((int)($_SERVER['SERVER_PORT'] ?? 80) === 443)
+    );
     session_set_cookie_params([
         'lifetime' => 0,
         'path'     => '/',
         'httponly' => true,
+        'secure'   => $isHttps,
         'samesite' => 'Lax',
     ]);
     session_start();
@@ -387,6 +393,7 @@ function check_maintenance_mode(): void
         $page === 'login.php' ||
         $page === 'logout.php' ||
         $page === 'image.php' ||
+        $page === 'health.php' ||
         $page === 'setup.php' ||
         str_starts_with($page, 'admin')
     ) {

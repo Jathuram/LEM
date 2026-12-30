@@ -8,9 +8,16 @@ declare(strict_types=1);
 date_default_timezone_set('Asia/Colombo');
 require_once __DIR__ . '/config/database.php';
 
+// Block web-based installer in production unless explicitly enabled via ALLOW_WEB_SETUP=1
+if (is_production_env() && env_value('ALLOW_WEB_SETUP') !== '1') {
+    http_response_code(403);
+    exit('Forbidden: setup.php is disabled in production. Use scripts/init_db.php or import database/init_railway.sql.');
+}
+
 $messages = [];
 $errors   = [];
 $done     = false;
+$generatedCredentials = [];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' || isset($_GET['run'])) {
     try {
@@ -45,26 +52,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' || isset($_GET['run'])) {
                 $pdo->exec($stmt);
             }
         }
-        $messages[] = 'All 11 MySQL tables verified/created.';
+        $messages[] = 'All 12 MySQL tables verified/created.';
 
         // 3. Seed data only if users table is empty
         $userCount = (int)$pdo->query('SELECT COUNT(*) FROM users')->fetchColumn();
         if ($userCount === 0) {
             $pdo->beginTransaction();
 
+            // Generate random passwords (or read from env) instead of hardcoding credentials in source
+            $adminEmail = env_value('INIT_ADMIN_EMAIL', 'admin@aurelia.test');
+            $adminPass  = env_value('INIT_ADMIN_PASSWORD') ?? ('Adm-' . bin2hex(random_bytes(8)));
+            $demoPass   = env_value('INIT_DEMO_CUSTOMER_PASSWORD') ?? ('Usr-' . bin2hex(random_bytes(8)));
+
             // Users
             $insUser = $pdo->prepare('INSERT INTO users (name, email, phone, password, role, is_active) VALUES (?, ?, ?, ?, ?, 1)');
-            $insUser->execute(['Aurelia Admin', 'admin@aurelia.test', '+94 11 234 5678', password_hash('Admin@Aurelia2026', PASSWORD_DEFAULT), 'admin']);
+            $insUser->execute(['Aurelia Admin', $adminEmail, '+94 11 234 5678', password_hash($adminPass, PASSWORD_DEFAULT), 'admin']);
             $adminId = (int)$pdo->lastInsertId();
 
-            $insUser->execute(['Maya Silva', 'maya@example.test', '077 000 0000', password_hash('Customer@2026', PASSWORD_DEFAULT), 'customer']);
+            $insUser->execute(['Maya Silva', 'maya@example.test', '077 000 0000', password_hash($demoPass, PASSWORD_DEFAULT), 'customer']);
             $mayaId = (int)$pdo->lastInsertId();
 
-            $insUser->execute(['Nila Arun', 'nila@example.test', '071 234 5678', password_hash('Customer@2026', PASSWORD_DEFAULT), 'customer']);
+            $insUser->execute(['Nila Arun', 'nila@example.test', '071 234 5678', password_hash($demoPass, PASSWORD_DEFAULT), 'customer']);
             $nilaId = (int)$pdo->lastInsertId();
 
-            $insUser->execute(['Ari Perera', 'ari@example.test', '076 987 6543', password_hash('Customer@2026', PASSWORD_DEFAULT), 'customer']);
+            $insUser->execute(['Ari Perera', 'ari@example.test', '076 987 6543', password_hash($demoPass, PASSWORD_DEFAULT), 'customer']);
             $ariId = (int)$pdo->lastInsertId();
+
+            $generatedCredentials = [
+                ['Administrator', $adminEmail, $adminPass],
+                ['Customer (Maya Silva)', 'maya@example.test', $demoPass],
+            ];
 
             // Event types
             $insType = $pdo->prepare('INSERT INTO event_types (slug, name, description, is_active) VALUES (?, ?, ?, 1)');
@@ -100,17 +117,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' || isset($_GET['run'])) {
             $now = date('Y-m-d H:i:s');
             $insImg = $pdo->prepare('INSERT INTO gallery_images (event_type_id, uploaded_by, path, caption, alt_text, published_at) VALUES (?, ?, ?, ?, ?, ?)');
             $imgData = [
-                'wedding'    => [$typeIds['wedding'],    $adminId, 'wedding-garden-vows.jpg',      'Sunset beachfront ceremony arch', 'White floral wedding arch overlooking the ocean at sunset', $now],
-                'birthday'   => [$typeIds['birthday'],   $adminId, 'birthday-blush-bloom.jpg',     'Blush & gold dessert showcase',   'Tiered floral birthday cake with golden candles and soft lighting', $now],
-                'engagement' => [$typeIds['engagement'], $adminId, 'engagement-golden-hour.jpg',   'Golden-hour candlelit dining',    'Luxury engagement dinner table with blush roses and crystal glassware', $now],
-                'corporate'  => [$typeIds['corporate'],  $adminId, 'corporate-gala-evening.jpg',   'Emerald ballroom gala dinner',    'Black-tie corporate banquet hall with crystal chandeliers and white florals', $now],
-                'draft_wed'  => [$typeIds['wedding'],    $adminId, 'wedding-garden-vows-draft.jpg','Evening garden lights (Draft)',   'Unpublished draft preview of candlelit tropical garden tables', null],
+                'wedding'    => [$typeIds['wedding'],    $adminId, 'wedding-1.jpg',          'Sunset beachfront ceremony arch', 'White floral wedding arch overlooking the ocean at sunset', $now],
+                'birthday'   => [$typeIds['birthday'],   $adminId, 'birthday-1.jpg',         'Blush & gold dessert showcase',   'Tiered floral birthday cake with golden candles and soft lighting', $now],
+                'engagement' => [$typeIds['engagement'], $adminId, 'engagement-1.jpg',       'Golden-hour candlelit dining',    'Luxury engagement dinner table with blush roses and crystal glassware', $now],
+                'corporate'  => [$typeIds['corporate'],  $adminId, 'corporate-1.jpg',        'Emerald ballroom gala dinner',    'Black-tie corporate banquet hall with crystal chandeliers and white florals', $now],
+                'draft_wed'  => [$typeIds['wedding'],    $adminId, 'wedding-draft-real.jpg', 'Evening garden lights (Draft)',   'Unpublished draft preview of candlelit tropical garden tables', null],
             ];
-            // Ensure draft copy exists if primary exists
-            $galleryDir = __DIR__ . '/storage/gallery/';
-            if (is_file($galleryDir . 'wedding-garden-vows.jpg') && !is_file($galleryDir . 'wedding-garden-vows-draft.jpg')) {
-                @copy($galleryDir . 'wedding-garden-vows.jpg', $galleryDir . 'wedding-garden-vows-draft.jpg');
-            }
+            $galleryDir = gallery_storage_dir();
             $imgIds = [];
             foreach ($imgData as $key => $img) {
                 $insImg->execute($img);
@@ -273,16 +286,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' || isset($_GET['run'])) {
     <?php else: ?>
       <div class="card">
         <h2>Setup Complete</h2>
-        <p>You can now open the website and sign in with the seeded accounts:</p>
-        <table class="data-table">
-          <thead>
-            <tr><th>Role</th><th>Email</th><th>Password</th></tr>
-          </thead>
-          <tbody>
-            <tr><td><strong>Administrator</strong></td><td><code>admin@aurelia.test</code></td><td><code>Admin@Aurelia2026</code></td></tr>
-            <tr><td><strong>Customer (Maya Silva)</strong></td><td><code>maya@example.test</code></td><td><code>Customer@2026</code></td></tr>
-          </tbody>
-        </table>
+        <?php if ($generatedCredentials): ?>
+          <p>Save these one-time generated credentials now (they are not stored in source code):</p>
+          <table class="data-table">
+            <thead>
+              <tr><th>Role</th><th>Email</th><th>Password</th></tr>
+            </thead>
+            <tbody>
+              <?php foreach ($generatedCredentials as [$roleLabel, $accEmail, $accPass]): ?>
+                <tr>
+                  <td><strong><?= htmlspecialchars($roleLabel, ENT_QUOTES, 'UTF-8') ?></strong></td>
+                  <td><code><?= htmlspecialchars($accEmail, ENT_QUOTES, 'UTF-8') ?></code></td>
+                  <td><code><?= htmlspecialchars($accPass, ENT_QUOTES, 'UTF-8') ?></code></td>
+                </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        <?php else: ?>
+          <p>Existing database records were preserved. Sign in with your existing account credentials.</p>
+        <?php endif; ?>
         <div class="actions-row" style="margin-top: 1.25rem;">
           <a href="index.php" class="btn btn-primary">Open Aurelia Website</a>
           <a href="login.php" class="btn btn-outline">Go to Sign In</a>

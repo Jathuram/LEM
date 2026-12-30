@@ -1,0 +1,22 @@
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/
+
+# Temporary uploads / backups
+*.bak
+*.tmp
+
+# Database backups & dumps
+*.dump
+*backup*.sql
+
+# Project / academic PDFs (keep out of GitHub)
+*.pdf
